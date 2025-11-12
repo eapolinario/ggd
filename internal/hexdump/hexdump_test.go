@@ -3,6 +3,7 @@ package hexdump
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -73,5 +74,64 @@ func TestDump_ErrorPropagation(t *testing.T) {
 	}
 	if out.Len() != 0 {
 		t.Fatalf("Dump() wrote output on error, got %d bytes", out.Len())
+	}
+}
+
+func TestDump_OneMegabyte(t *testing.T) {
+	// Generate 1 MiB of data.
+	const size = 1 << 20 // 1,048,576 bytes
+	data := mkSeq(size)
+
+	var got bytes.Buffer
+	if err := Dump(bytes.NewReader(data), &got, 0); err != nil {
+		t.Fatalf("Dump() error = %v", err)
+	}
+
+	// Determine the length of a single full line programmatically to avoid
+	// brittle assumptions in case formatting changes.
+	var one bytes.Buffer
+	printLine(&one, 0, data[:16])
+	lineLen := one.Len()
+
+	// For 1 MiB input we should have exactly size/16 lines, all full.
+	lines := size / 16
+	wantLen := lineLen * lines
+	if got.Len() != wantLen {
+		t.Fatalf("Dump() output length = %d, want %d", got.Len(), wantLen)
+	}
+
+	// Sanity-check the first and last line offsets.
+	// First line must start with "00000000: ".
+	if !bytes.HasPrefix(got.Bytes(), []byte("00000000: ")) {
+		t.Fatalf("Dump() does not start with expected offset prefix")
+	}
+
+	// Last line must start at offset size-16.
+	lastPrefix := fmt.Sprintf("%08x: ", uint64(size-16))
+	startLast := (lines - 1) * lineLen
+	if startLast < 0 || startLast >= got.Len() {
+		t.Fatalf("internal error: computed last line start out of range: %d", startLast)
+	}
+	if !bytes.HasPrefix(got.Bytes()[startLast:], []byte(lastPrefix)) {
+		t.Fatalf("Dump() last line prefix mismatch. Got %q, want prefix %q",
+			got.Bytes()[startLast:startLast+len(lastPrefix)], lastPrefix)
+	}
+
+	// Validate a line in the middle of the output to ensure offsets and
+	// contents are correct for the middle of a large stream.
+	midOffset := size / 2 // 0x00080000
+	midLineIdx := midOffset / 16
+	startMid := midLineIdx * lineLen
+	if startMid < 0 || startMid+lineLen > got.Len() {
+		t.Fatalf("internal error: computed middle line slice out of range: %d..%d of %d", startMid, startMid+lineLen, got.Len())
+	}
+
+	// Build the expected middle line using printLine and the corresponding bytes.
+	var mid bytes.Buffer
+	printLine(&mid, uint64(midLineIdx*16), data[midLineIdx*16:midLineIdx*16+16])
+	expectedMid := mid.Bytes()
+	actualMid := got.Bytes()[startMid : startMid+lineLen]
+	if !bytes.Equal(actualMid, expectedMid) {
+		t.Fatalf("Dump() middle line mismatch.\nGot:  %q\nWant: %q", actualMid, expectedMid)
 	}
 }
