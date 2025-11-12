@@ -20,8 +20,11 @@ func programName() string {
 func main() {
 	fs := ff.NewFlagSet(programName())
 	var (
-		limit = fs.Int64Long("limit", 0, "Limit the number of bytes to read from input (0 means no limit)")
+		limit        = fs.Int64Long("limit", 0, "Limit the number of bytes to read from input (0 means no limit)")
+		reverseLong  = fs.BoolLong("reverse", "Reverse operation: convert a hexdump back to binary (like xxd -r)")
+		reverseShort = fs.BoolShort('r', "(alias for --reverse)")
 	)
+
 	ggdCommand := &ff.Command{
 		Name:      programName(),
 		Usage:     fmt.Sprintf("%s [flags] [file]", programName()),
@@ -35,6 +38,9 @@ func main() {
 			}
 			defer reader.Close()
 
+			if *reverseLong || *reverseShort {
+				return hexdump.Reverse(reader, os.Stdout)
+			}
 			return hexdump.Dump(reader, os.Stdout, *limit)
 		},
 	}

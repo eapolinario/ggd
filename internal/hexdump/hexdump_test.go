@@ -135,3 +135,69 @@ func TestDump_OneMegabyte(t *testing.T) {
 		t.Fatalf("Dump() middle line mismatch.\nGot:  %q\nWant: %q", actualMid, expectedMid)
 	}
 }
+
+func TestReverse_RoundTrip32(t *testing.T) {
+	in := mkSeq(32)
+	var dump bytes.Buffer
+	if err := Dump(bytes.NewReader(in), &dump, 0); err != nil {
+		t.Fatalf("Dump() error = %v", err)
+	}
+	var out bytes.Buffer
+	if err := Reverse(&dump, &out); err != nil {
+		t.Fatalf("Reverse() error = %v", err)
+	}
+	if !bytes.Equal(out.Bytes(), in) {
+		t.Fatalf("Reverse() round-trip mismatch")
+	}
+}
+
+func TestReverse_RoundTrip_OneMegabyte(t *testing.T) {
+	const size = 1 << 20
+	in := mkSeq(size)
+	var dump bytes.Buffer
+	if err := Dump(bytes.NewReader(in), &dump, 0); err != nil {
+		t.Fatalf("Dump() error = %v", err)
+	}
+	var out bytes.Buffer
+	if err := Reverse(&dump, &out); err != nil {
+		t.Fatalf("Reverse() error = %v", err)
+	}
+	if !bytes.Equal(out.Bytes(), in) {
+		t.Fatalf("Reverse() round-trip mismatch for 1MiB input")
+	}
+}
+
+func TestReverse_OffsetPadding(t *testing.T) {
+	var dump bytes.Buffer
+	// First line starts at offset 16 (0x10) with 10 bytes 0x11..0x1a
+	data1 := []byte{0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a}
+	printLine(&dump, 16, data1)
+	// Second line at offset 40 (0x28) with 3 bytes 0xaa..0xac
+	data2 := []byte{0xaa, 0xab, 0xac}
+	printLine(&dump, 40, data2)
+
+	var out bytes.Buffer
+	if err := Reverse(&dump, &out); err != nil {
+		t.Fatalf("Reverse() error = %v", err)
+	}
+
+	want := make([]byte, 43)
+	// bytes 0..15 remain 0x00
+	copy(want[16:16+len(data1)], data1)
+	// bytes 26..39 remain 0x00
+	copy(want[40:40+len(data2)], data2)
+
+	if !bytes.Equal(out.Bytes(), want) {
+		t.Fatalf("Reverse() output mismatch with padding")
+	}
+}
+
+func TestReverse_NonMonotonicOffset(t *testing.T) {
+	var dump bytes.Buffer
+	printLine(&dump, 16, []byte{0x01})
+	printLine(&dump, 8, []byte{0x02}) // goes backwards
+	var out bytes.Buffer
+	if err := Reverse(&dump, &out); err == nil {
+		t.Fatalf("Reverse() expected error on non-monotonic offsets, got nil")
+	}
+}
