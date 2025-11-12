@@ -49,7 +49,7 @@ func Dump(r io.Reader, w io.Writer, limit int64) error {
 }
 
 func printLine(w io.Writer, offset uint64, b []byte) {
-	fmt.Fprintf(w, "%08x:  ", offset)
+	fmt.Fprintf(w, "%08x: ", offset)
 
 	for i := range 16 {
 		if i < len(b) {
