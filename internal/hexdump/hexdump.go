@@ -8,31 +8,23 @@ import (
 // Dump writes a minimal xxd-like hex dump of r to w. The output is limited to
 // limit bytes when limit > 0, otherwise the whole stream is emitted.
 func Dump(r io.Reader, w io.Writer, limit int64) error {
+	if limit > 0 {
+		r = io.LimitReader(r, limit)
+	}
+
 	var (
 		offset uint64
 		buf    [16]byte
-		total  int64
 	)
 
 	for {
-		remaining := len(buf)
-		if limit > 0 {
-			if total >= limit {
-				break
-			}
-			if int64(remaining) > limit-total {
-				remaining = int(limit - total)
-			}
-		}
-
-		n, err := io.ReadFull(r, buf[:remaining])
+		n, err := io.ReadFull(r, buf[:])
 		if err != nil {
 			if err == io.EOF {
 				break
 			}
 			if err == io.ErrUnexpectedEOF {
 				if n > 0 {
-					total += int64(n)
 					printLine(w, offset, buf[:n])
 					offset += uint64(n)
 				}
@@ -41,7 +33,6 @@ func Dump(r io.Reader, w io.Writer, limit int64) error {
 			return err
 		}
 
-		total += int64(n)
 		printLine(w, offset, buf[:n])
 		offset += uint64(n)
 	}
